@@ -1,8 +1,5 @@
 name: Build KernelSU Kernel Module
 
-# Self-hosted runner variant: the DDK image is pulled once and reused locally,
-# checkout and artifact transport use plain scripts. Artifacts land in
-# ${CI_ARTIFACT_ROOT} on the runner host instead of the GitHub artifact service.
 on:
   workflow_call:
     inputs:
@@ -58,42 +55,18 @@ jobs:
 
     steps:
       - name: Checkout source code
-        env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -eux
-          remote="https://git.zako.shirkneko.top:20004"
-          mirror="/ci/repo-cache/${GITHUB_REPOSITORY}.git"
-          mkdir -p "$(dirname "$mirror")"
-          # One bare mirror per repository lives on the runner host, shared by
-          # every job through the /ci volume. Re-downloading the whole history
-          # per job made parallel jobs stall on the same fetch.
-          if [ ! -d "$mirror" ]; then
-            # The token must not appear in the trace of `set -x`.
-            set +x
-            git -c "http.${remote}/.extraHeader=Authorization: token ${TOKEN}" \
-              clone -q --mirror "${remote}/${GITHUB_REPOSITORY}.git" "$mirror"
-            set -x
-          elif command -v flock >/dev/null 2>&1; then
-            (
-              flock 9
-              git --git-dir="$mirror" fetch -q --prune origin \
-                "+refs/heads/*:refs/heads/*" "+refs/tags/*:refs/tags/*"
-            ) 9>"${mirror}.lock"
-          else
-            git --git-dir="$mirror" fetch -q --prune origin \
-              "+refs/heads/*:refs/heads/*" "+refs/tags/*:refs/tags/*"
-          fi
-          git clone -q --shared --no-checkout "$mirror" .
-          git checkout -q "${GITHUB_SHA}"
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
-      - name: Pick make parallelism
+      - name: Mark the workspace as safe for git
         run: |
-          set -eux
-          . .github/scripts/ci/parallel.sh
-          jobs=$(ci_parallel_acquire 4 "${GITHUB_RUN_ID}-${KMI}")
-          echo "MAKEFLAGS=-j$jobs" >> "$GITHUB_ENV"
-          echo "make -j$jobs, slots in use: $(find /ci/slots -type f | wc -l)"
+          # The container runs as root on a workspace owned by the runner user;
+          # without this Kbuild's git calls fail and the version string is lost.
+          if command -v git >/dev/null 2>&1; then
+            git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          fi
+          echo "MAKEFLAGS=-j$(nproc)" >> "$GITHUB_ENV"
 
       - name: Build kernelsu.ko
         run: |
@@ -131,21 +104,20 @@ jobs:
           # Copy with KMI-specific naming
           cp kernelsu.ko "${OUT_DIR}/${KMI}_kernelsu.ko"
 
-          echo "Copied to: ${OUT_DIR}/${KMI}_kernelsu.ko"
           ls -la "${OUT_DIR}/${KMI}_kernelsu.ko"
           echo "Size: $(du -h "${OUT_DIR}/${KMI}_kernelsu.ko" | cut -f1)"
           llvm-strip -d "${OUT_DIR}/${KMI}_kernelsu.ko"
           echo "Size after stripping: $(du -h "${OUT_DIR}/${KMI}_kernelsu.ko" | cut -f1)"
-          cp "${OUT_DIR}/${KMI}_kernelsu.ko" "${GITHUB_WORKSPACE}/out/${KMI}_kernelsu.ko"
 
       - name: Upload kernelsu.ko artifact
-        run: |
-          set -eux
-          . .github/scripts/ci/common.sh
-          ci_artifact_put "aarch64-${KMI}-lkm" \
-            "${GITHUB_WORKSPACE}/out/aarch64/${KMI}_kernelsu.ko"
+        uses: actions/upload-artifact@v7
+        with:
+          name: aarch64-${{ inputs.kmi }}-lkm
+          path: ${{ github.workspace }}/out/aarch64/${{ inputs.kmi }}_kernelsu.ko
+          if-no-files-found: error
 
       - name: Build kernelsu.ko for x64
+        shell: bash
         run: |
           set -eux
           cd kernel
@@ -218,22 +190,14 @@ jobs:
 
           cp kernelsu.ko "${OUT_DIR}/${KMI}_kernelsu.ko"
 
-          echo "Copied to: ${OUT_DIR}/${KMI}_kernelsu.ko"
           ls -la "${OUT_DIR}/${KMI}_kernelsu.ko"
           echo "Size: $(du -h "${OUT_DIR}/${KMI}_kernelsu.ko" | cut -f1)"
           llvm-strip -d "${OUT_DIR}/${KMI}_kernelsu.ko"
           echo "Size after stripping: $(du -h "${OUT_DIR}/${KMI}_kernelsu.ko" | cut -f1)"
 
       - name: Upload x64 kernelsu.ko artifact
-        run: |
-          set -eux
-          . .github/scripts/ci/common.sh
-          ci_artifact_put "x86_64-${KMI}-lkm" \
-            "${GITHUB_WORKSPACE}/out/x86_64/${KMI}_kernelsu.ko"
-
-      - name: Release the parallelism slot
-        if: always()
-        run: |
-          set -eux
-          . .github/scripts/ci/parallel.sh
-          ci_parallel_release "${GITHUB_RUN_ID}-${KMI}"
+        uses: actions/upload-artifact@v7
+        with:
+          name: x86_64-${{ inputs.kmi }}-lkm
+          path: ${{ github.workspace }}/out/x86_64/${{ inputs.kmi }}_kernelsu.ko
+          if-no-files-found: error

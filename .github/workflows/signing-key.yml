@@ -1,0 +1,101 @@
+name: Signing key
+
+# Decides which key signs the manager and, in step with it, which certificate the
+# kernel module trusts.
+#
+# - pull_request: always a throwaway key, so a PR can never produce an APK that
+#   looks like a release build.
+# - anything else: the production key from the KEYSTORE secret. When the
+#   repository has no such secret (a fork, for example) a throwaway key is used
+#   instead, with a warning, so the pipeline still yields a manager that the
+#   kernel module built in the same run accepts.
+#
+# When the production key is used every output is empty: the module then keeps
+# its built-in certificate and the manager reads the key from the secrets.
+on:
+  workflow_call:
+    outputs:
+      expected_size:
+        value: ${{ jobs.key.outputs.expected_size }}
+      expected_hash:
+        value: ${{ jobs.key.outputs.expected_hash }}
+      keystore:
+        value: ${{ jobs.key.outputs.keystore }}
+      keystore_password:
+        value: ${{ jobs.key.outputs.keystore_password }}
+      key_password:
+        value: ${{ jobs.key.outputs.key_password }}
+
+jobs:
+  key:
+    runs-on: ubuntu-latest
+    outputs:
+      expected_size: ${{ steps.extract.outputs.expected_size }}
+      expected_hash: ${{ steps.extract.outputs.expected_hash }}
+      keystore: ${{ steps.gen.outputs.keystore }}
+      keystore_password: ${{ steps.gen.outputs.keystore_password }}
+      key_password: ${{ steps.gen.outputs.key_password }}
+    steps:
+      - name: Choose the key
+        id: mode
+        env:
+          HAS_PROD_KEY: ${{ secrets.KEYSTORE != '' }}
+        run: |
+          set -eu
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            echo "temporary=true" >> "$GITHUB_OUTPUT"
+            echo "pull request: signing with a throwaway key"
+          elif [ "$HAS_PROD_KEY" = "true" ]; then
+            echo "temporary=false" >> "$GITHUB_OUTPUT"
+            echo "signing with the production key"
+          else
+            echo "temporary=true" >> "$GITHUB_OUTPUT"
+            echo "::warning title=No KEYSTORE secret::The manager is signed with a throwaway key generated for this run. Set KEYSTORE, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD to sign with a stable key."
+          fi
+
+      - name: Generate temporary keystore
+        if: steps.mode.outputs.temporary == 'true'
+        id: gen
+        run: |
+          set -eu
+          KEYSTORE_PASSWORD=$(openssl rand -hex 32)
+          KEY_PASSWORD=$(openssl rand -hex 32)
+
+          echo "keystore_password=$KEYSTORE_PASSWORD" >> "$GITHUB_OUTPUT"
+          echo "key_password=$KEY_PASSWORD" >> "$GITHUB_OUTPUT"
+
+          keytool -genkeypair \
+            -alias pr-key \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 1 \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -keypass "$KEY_PASSWORD" \
+            -dname "CN=KernelSU CI Build" \
+            -storetype JKS \
+            -keystore pr-key.jks
+
+          echo "keystore=$(base64 -w 0 pr-key.jks)" >> "$GITHUB_OUTPUT"
+
+      - name: Extract certificate hash and size
+        if: steps.mode.outputs.temporary == 'true'
+        id: extract
+        env:
+          STORE_PASS: ${{ steps.gen.outputs.keystore_password }}
+        run: |
+          set -eu
+          keytool -exportcert \
+            -alias pr-key \
+            -keystore pr-key.jks \
+            -storepass "$STORE_PASS" \
+            -file pr-cert.der
+
+          SIZE_DEC=$(stat -c%s pr-cert.der)
+          SIZE_HEX=$(printf '0x%04x' "$SIZE_DEC")
+          echo "expected_size=$SIZE_HEX" >> "$GITHUB_OUTPUT"
+
+          HASH=$(sha256sum pr-cert.der | awk '{print $1}')
+          echo "expected_hash=$HASH" >> "$GITHUB_OUTPUT"
+
+          echo "Certificate size: $SIZE_HEX ($SIZE_DEC bytes)"
+          echo "Certificate hash: $HASH"

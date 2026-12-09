@@ -103,6 +103,7 @@ enum ksu_extension_id {
     KSU_EXTENSION_DYNAMIC_MANAGER = 3,
     KSU_EXTENSION_SUSFS = 4,
     KSU_EXTENSION_VERSION_SPOOF = 5,
+    KSU_EXTENSION_KERNEL_TUNER = 6,
 
     KSU_EXTENSION_MAX
 };
@@ -252,6 +253,53 @@ struct ksu_version_spoof_cmd {
     __u32 default_working_version;
     __u32 default_uapi_version;
     char default_full_version[255];
+};
+
+/*
+ * 6. KERNEL_TUNER
+ *
+ * Kernel-side writer for runtime tunables (cpufreq, devfreq, block queue,
+ * vm/net sysctls, ...), with an optional write lock. A locked node rejects
+ * every write() with -EPERM except the ones this extension performs itself,
+ * so vendor daemons (perf HALs, thermal scripts, init triggers) can no longer
+ * overwrite a value the user picked. Drivers that change state internally
+ * (thermal throttling through freq QoS, for instance) are unaffected: the
+ * lock only filters the file write path, which keeps it safe by design.
+ *
+ * Only regular files on sysfs or procfs are accepted, checked on the
+ * resolved inode, so a symlink cannot point the lock at a real filesystem.
+ *
+ *   WRITE  : write `value` to `path`. With KSU_TUNER_FLAG_LOCK the node is
+ *            also locked (or its locked value updated). Without it an
+ *            existing lock on the node is kept, and the write goes through.
+ *   UNLOCK : drop the lock on `path`. -ENOENT if it was not locked.
+ *   LIST   : fill path/value/blocked for lock number `index`, and `count`
+ *            with the number of locks. -ENOENT once index >= count.
+ *   CLEAR  : drop every lock.
+ *   STATS  : `count` = locks in use, `index` = capacity, `blocked` = total
+ *            writes rejected since boot, `flags` bit 0 = write filter hooked.
+ */
+#define KSU_TUNER_IO_WRITE  1u
+#define KSU_TUNER_IO_UNLOCK 2u
+#define KSU_TUNER_IO_LIST   3u
+#define KSU_TUNER_IO_CLEAR  4u
+#define KSU_TUNER_IO_STATS  5u
+
+#define KSU_TUNER_FLAG_LOCK   (1u << 0)
+#define KSU_TUNER_STAT_HOOKED (1u << 0)
+
+#define KSU_TUNER_PATH_MAX  256
+#define KSU_TUNER_VALUE_MAX 128
+#define KSU_TUNER_MAX_LOCKS 64
+
+struct ksu_tuner_cmd {
+    __u32 op;
+    __u32 flags;
+    __u32 index;
+    __u32 count;
+    __u64 blocked;
+    char path[KSU_TUNER_PATH_MAX];
+    char value[KSU_TUNER_VALUE_MAX];
 };
 
 /* IOCTL command: one ioctl, extension handlers are enumerated above. */

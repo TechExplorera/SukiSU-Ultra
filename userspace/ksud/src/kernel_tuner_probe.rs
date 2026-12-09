@@ -227,24 +227,27 @@ impl Prober {
                 continue;
             }
             let dir = format!("{BASE}/{policy}");
-            let cpus = self
-                .read(&format!("{dir}/related_cpus"))
-                .map(|c| compress_cpu_list(&c))
-                .unwrap_or_default();
-            let steps = self
-                .read(&format!("{dir}/scaling_available_frequencies"))
-                .map(|s| parse_freqs(&s))
-                .unwrap_or_default();
+            let cpus = compress_cpu_list(
+                &self
+                    .read(&format!("{dir}/related_cpus"))
+                    .unwrap_or_default(),
+            );
+            let steps = parse_freqs(
+                &self
+                    .read(&format!("{dir}/scaling_available_frequencies"))
+                    .unwrap_or_default(),
+            );
             let hw_min = self
                 .read(&format!("{dir}/cpuinfo_min_freq"))
                 .and_then(|v| v.parse().ok());
             let hw_max = self
                 .read(&format!("{dir}/cpuinfo_max_freq"))
                 .and_then(|v| v.parse().ok());
-            let governors = self
-                .read(&format!("{dir}/scaling_available_governors"))
-                .map(|s| parse_list(&s))
-                .unwrap_or_default();
+            let governors = parse_list(
+                &self
+                    .read(&format!("{dir}/scaling_available_governors"))
+                    .unwrap_or_default(),
+            );
 
             let mut tunables = Vec::new();
             tunables.extend(self.info(&format!("{dir}/scaling_cur_freq"), "khz"));
@@ -284,14 +287,16 @@ impl Prober {
         if !self.exists(&format!("{DIR}/gpu_max_clock")) {
             return None;
         }
-        let steps = self
-            .read(&format!("{DIR}/gpu_freq_table"))
-            .map(|s| parse_freqs(&s))
-            .unwrap_or_default();
-        let governors = self
-            .read(&format!("{DIR}/gpu_available_governor"))
-            .map(|s| parse_list(&s))
-            .unwrap_or_default();
+        let steps = parse_freqs(
+            &self
+                .read(&format!("{DIR}/gpu_freq_table"))
+                .unwrap_or_default(),
+        );
+        let governors = parse_list(
+            &self
+                .read(&format!("{DIR}/gpu_available_governor"))
+                .unwrap_or_default(),
+        );
 
         let mut tunables = Vec::new();
         tunables.extend(self.info(&format!("{DIR}/gpu_clock"), "khz"));
@@ -316,14 +321,16 @@ impl Prober {
             if !self.exists(&format!("{dir}/governor")) {
                 continue;
             }
-            let steps = self
-                .read(&format!("{dir}/available_frequencies"))
-                .map(|s| parse_freqs(&s))
-                .unwrap_or_default();
-            let governors = self
-                .read(&format!("{dir}/available_governors"))
-                .map(|s| parse_list(&s))
-                .unwrap_or_default();
+            let steps = parse_freqs(
+                &self
+                    .read(&format!("{dir}/available_frequencies"))
+                    .unwrap_or_default(),
+            );
+            let governors = parse_list(
+                &self
+                    .read(&format!("{dir}/available_governors"))
+                    .unwrap_or_default(),
+            );
 
             let mut tunables = Vec::new();
             tunables.extend(self.info(&format!("{dir}/cur_freq"), "hz"));
@@ -421,10 +428,11 @@ impl Prober {
 
     fn net(&self) -> Group {
         const V4: &str = "/proc/sys/net/ipv4";
-        let algos = self
-            .read(&format!("{V4}/tcp_available_congestion_control"))
-            .map(|s| parse_list(&s))
-            .unwrap_or_default();
+        let algos = parse_list(
+            &self
+                .read(&format!("{V4}/tcp_available_congestion_control"))
+                .unwrap_or_default(),
+        );
         let mut tunables = Vec::new();
         tunables.extend(self.choice(&format!("{V4}/tcp_congestion_control"), algos, ""));
         tunables.extend(self.choice(

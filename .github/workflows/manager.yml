@@ -34,7 +34,7 @@ on:
   workflow_dispatch:
     inputs:
       artifacts_run:
-        description: 'Run id or URL holding the ksud artifacts (empty = newest on this branch)'
+        description: 'Run id, run URL or branch holding the ksud artifacts (empty = newest on this branch)'
         required: false
         default: ''
         type: string

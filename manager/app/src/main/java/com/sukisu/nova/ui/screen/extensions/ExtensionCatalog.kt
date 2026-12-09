@@ -87,6 +87,12 @@ object ExtensionCatalog {
             textKey = CustomTextKey.EXTENSION_VERSION_SPOOF,
             entry = ExtensionEntry.Screen(Route.VersionSpoof),
         ),
+        ExtensionDescriptor(
+            wireName = "kernel_tuner",
+            titleRes = R.string.extension_kernel_tuner_title,
+            summaryRes = R.string.extension_kernel_tuner_summary,
+            entry = ExtensionEntry.Screen(Route.KernelTuner),
+        ),
     )
 
     private val byWireName: Map<String, ExtensionDescriptor> = known.associateBy { it.wireName }

@@ -613,6 +613,11 @@ enum Extension {
         #[command(subcommand)]
         command: VersionSpoof,
     },
+    /// Kernel manager: tune, lock and persist CPU/GPU/memory/I/O/net knobs
+    KernelTuner {
+        #[command(subcommand)]
+        command: KernelTuner,
+    },
     /// Get extension value and support status
     Get {
         /// Extension ID or name (kpm, cpu_spoof, umount_paths, dynamic_manager)
@@ -644,6 +649,44 @@ enum Extension {
 
     /// Save current extension states to file
     Save,
+}
+
+#[derive(clap::Subcommand, Debug)]
+enum KernelTuner {
+    /// Print every tunable this device exposes, with lock and boot state, as JSON
+    Probe,
+    /// Print kernel tuner support and counters as JSON
+    Status,
+    /// Print the locks currently held by the kernel as JSON
+    Locks,
+    /// Write a value; the flags set its full state (lock, reapply at boot)
+    Set {
+        /// Absolute path under /sys/ or /proc/sys/
+        #[arg(long)]
+        path: String,
+        #[arg(long)]
+        value: String,
+        /// Reject later writes from anything but the manager
+        #[arg(long, default_value_t = false)]
+        lock: bool,
+        /// Reapply this value at every boot-completed
+        #[arg(long, default_value_t = false)]
+        save: bool,
+    },
+    /// Release the lock on a path (keeps the saved value)
+    Unlock {
+        #[arg(long)]
+        path: String,
+    },
+    /// Release the lock and stop reapplying a path at boot
+    Forget {
+        #[arg(long)]
+        path: String,
+    },
+    /// Release every lock and forget every saved value
+    Reset,
+    /// Reapply the saved values now
+    ApplySaved,
 }
 
 #[derive(clap::Subcommand, Debug)]
@@ -1280,6 +1323,21 @@ pub fn run() -> Result<()> {
                 VersionSpoof::WarningSet { hidden } => {
                     crate::version_spoof::set_warning_hidden(hidden)
                 }
+            },
+            Extension::KernelTuner { command } => match command {
+                KernelTuner::Probe => crate::kernel_tuner::print_probe(),
+                KernelTuner::Status => crate::kernel_tuner::print_status(),
+                KernelTuner::Locks => crate::kernel_tuner::print_locks(),
+                KernelTuner::Set {
+                    path,
+                    value,
+                    lock,
+                    save,
+                } => crate::kernel_tuner::set(&path, &value, lock, save),
+                KernelTuner::Unlock { path } => crate::kernel_tuner::unlock(&path),
+                KernelTuner::Forget { path } => crate::kernel_tuner::forget(&path),
+                KernelTuner::Reset => crate::kernel_tuner::reset(),
+                KernelTuner::ApplySaved => crate::kernel_tuner::apply_saved(),
             },
             Extension::Get { id, config } => {
                 if config {

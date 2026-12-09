@@ -700,6 +700,24 @@ pub unsafe fn extension_io<T>(extension_id: u32, payload: *mut T) -> Result<i32>
     ksuctl(ksu_uapi::KSU_IOCTL_EXTENSION, &raw mut cmd)
 }
 
+/// [`extension_io`] that keeps the raw errno, for handlers whose protocol
+/// uses an errno as a sentinel (the kernel tuner LIST ends with -ENOENT).
+///
+/// # Safety
+///
+/// Same contract as [`extension_io`].
+pub unsafe fn extension_io_errno<T>(extension_id: u32, payload: *mut T) -> io::Result<i32> {
+    let mut cmd = ksu_uapi::ksu_extension_cmd {
+        id: extension_id,
+        op: ksu_uapi::KSU_EXTENSION_IO,
+        supported: 0,
+        api_version: extension_api_version(),
+        value: 0,
+        user_ptr: payload as u64,
+    };
+    ksuctl_io(ksu_uapi::KSU_IOCTL_EXTENSION, &raw mut cmd)
+}
+
 #[allow(dead_code)]
 pub unsafe fn kpm_io(cmd: *mut ksu_uapi::ksu_kpm_cmd) -> Result<i32> {
     unsafe { extension_io(ExtensionId::Kpm as u32, cmd) }

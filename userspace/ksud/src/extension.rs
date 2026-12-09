@@ -327,6 +327,10 @@ fn apply_config(extensions: &HashMap<u32, u64>) {
             log::debug!("Version overrides are restored by version_spoof::apply_saved");
             continue;
         }
+        if id == ExtensionId::KernelTuner as u32 {
+            log::debug!("Kernel tuner values are restored by kernel_tuner::apply_saved");
+            continue;
+        }
         let known = ExtensionId::from_u32(id);
         // A failed probe is not evidence about the extension, so fall
         // through and let the kernel decide at SET time; only skip when the

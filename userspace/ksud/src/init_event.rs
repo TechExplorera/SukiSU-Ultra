@@ -251,6 +251,14 @@ pub fn on_boot_completed() {
 
     crate::preinit::on_boot_completed();
 
+    // Late on purpose: if a saved value misbehaves the system has booted
+    // and the manager can undo it. Safe mode skips it entirely.
+    if crate::utils::is_safe_mode() {
+        warn!("safe mode, skip restoring kernel tuner values");
+    } else if let Err(e) = crate::kernel_tuner::apply_saved() {
+        warn!("failed to restore kernel tuner values: {e:#}");
+    }
+
     run_stage("boot-completed", ScriptWait::NoWait);
 }
 

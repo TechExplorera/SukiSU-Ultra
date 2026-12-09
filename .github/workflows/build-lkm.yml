@@ -1,8 +1,6 @@
 name: Build LKM for KernelSU
 
-# Self-hosted runner variant. This file only fans the matrix out to ddk-lkm.yml,
-# which is a reusable workflow in the same repository, so it needs no rewrite:
-# local `uses:` never reaches github.com.
+# Fans the KMI matrix out to ddk-lkm.yml.
 on:
   workflow_call:
     inputs:
@@ -35,6 +33,7 @@ on:
 jobs:
   build-lkm:
     strategy:
+      fail-fast: false
       matrix:
         kmi:
           - android12-5.10
@@ -52,4 +51,4 @@ jobs:
       expected_size: ${{ inputs.expected_size || '' }}
       expected_hash: ${{ inputs.expected_hash || '' }}
       version_code: ${{ inputs.version_code || '' }}
-      release_build: ${{ inputs.release_build }}
+      release_build: ${{ inputs.release_build || false }}

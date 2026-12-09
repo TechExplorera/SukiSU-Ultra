@@ -112,6 +112,7 @@ import com.sukisu.nova.ui.screen.dynamicmanagers.DynamicManagersScreen
 import com.sukisu.nova.ui.screen.extensions.ExtensionsScreen
 import com.sukisu.nova.ui.screen.extensions.CpuSpoofScreen
 import com.sukisu.nova.ui.screen.extensions.VersionSpoofScreen
+import com.sukisu.nova.ui.screen.extensions.KernelTunerScreen
 import com.sukisu.nova.ui.screen.executemoduleaction.ExecuteModuleActionScreen
 import com.sukisu.nova.ui.screen.flash.FlashScreen
 import com.sukisu.nova.ui.screen.home.HomePager
@@ -421,6 +422,7 @@ class MainActivity : ComponentActivity() {
                                 entry<Route.Extensions>(swipeDismiss = swipeDismiss) { ExtensionsScreen() }
                                 entry<Route.CpuSpoof>(swipeDismiss = swipeDismiss) { CpuSpoofScreen() }
                                 entry<Route.VersionSpoof>(swipeDismiss = swipeDismiss) { VersionSpoofScreen() }
+                                entry<Route.KernelTuner>(swipeDismiss = swipeDismiss) { KernelTunerScreen() }
                                 entry<Route.BuiltinZygisk>(swipeDismiss = swipeDismiss) { BuiltinZygiskScreen() }
                                 entry<Route.AiAssistant>(swipeDismiss = swipeDismiss) {
                                     if (!AiFeatureBridge.isAvailable) {

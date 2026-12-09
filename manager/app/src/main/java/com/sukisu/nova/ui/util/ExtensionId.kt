@@ -22,10 +22,11 @@ enum class ExtensionId(val id: Int, val wireName: String) {
     UmountPaths(2, "umount_paths"),
     DynamicManager(3, "dynamic_manager"),
     SuSFS(4, "susfs"),
-    VersionSpoof(5, "version_spoof");
+    VersionSpoof(5, "version_spoof"),
+    KernelTuner(6, "kernel_tuner");
 
     companion object {
-        val ALL: List<ExtensionId> = listOf(Kpm, CpuSpoof, UmountPaths, DynamicManager, SuSFS, VersionSpoof)
+        val ALL: List<ExtensionId> = listOf(Kpm, CpuSpoof, UmountPaths, DynamicManager, SuSFS, VersionSpoof, KernelTuner)
 
         fun fromWireName(name: String): ExtensionId? =
             ALL.firstOrNull { it.wireName == name }

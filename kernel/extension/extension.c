@@ -25,6 +25,7 @@
 #include "dynamic_manager.h"
 #include "susfs_extension.h"
 #include "version_spoof.h"
+#include "kernel_tuner.h"
 #include "klog.h" // IWYU pragma: keep
 
 static const struct ksu_extension_handler *extension_handlers[KSU_EXTENSION_MAX];
@@ -38,6 +39,7 @@ static const char *const extension_names[KSU_EXTENSION_MAX] = {
     [KSU_EXTENSION_DYNAMIC_MANAGER] = "dynamic_manager",
     [KSU_EXTENSION_SUSFS] = "susfs",
     [KSU_EXTENSION_VERSION_SPOOF] = "version_spoof",
+    [KSU_EXTENSION_KERNEL_TUNER] = "kernel_tuner",
 };
 
 /*
@@ -582,6 +584,18 @@ void __init ksu_extension_register_all(void)
         .io_handler = ksu_extension_version_spoof_io,
         .wipe = ksu_extension_version_spoof_wipe,
     };
+    static const struct ksu_extension_handler kernel_tuner_handler = {
+        .extension_id = KSU_EXTENSION_KERNEL_TUNER,
+        .name = "kernel_tuner",
+        /*
+         * Writes and locks live in each ioctl payload. ksud keeps the
+         * persisted set and replays it at boot-completed.
+         */
+        .caps = 0,
+        .ops = NULL,
+        .io_handler = ksu_extension_kernel_tuner_io,
+        .wipe = ksu_extension_kernel_tuner_wipe,
+    };
 
     if (ksu_register_extension_handler(&kpm_handler))
         pr_err("extension: failed to register kpm\n");
@@ -595,6 +609,8 @@ void __init ksu_extension_register_all(void)
         pr_err("extension: failed to register susfs\n");
     if (ksu_register_extension_handler(&version_spoof_handler))
         pr_err("extension: failed to register version_spoof\n");
+    if (ksu_register_extension_handler(&kernel_tuner_handler))
+        pr_err("extension: failed to register kernel_tuner\n");
 
     /* Publish: any future ksu_extension_apply_forced() is now safe.
      * The release-store pairs with the acquire-load in
@@ -607,6 +623,7 @@ void __init ksu_extension_register_all(void)
 
 void __exit ksu_extension_exit(void)
 {
+    ksu_kernel_tuner_exit();
     mutex_lock(&extension_mutex);
     memset(extension_handlers, 0, sizeof(extension_handlers));
     mutex_unlock(&extension_mutex);

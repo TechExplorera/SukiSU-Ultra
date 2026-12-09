@@ -7,8 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       artifacts_run:
-        description: 'Run id holding the Manager artifact'
-        required: true
+        description: 'Run id or URL holding the Manager artifact (empty = newest on this branch)'
+        required: false
+        default: ''
         type: string
   workflow_call:
     inputs:
@@ -38,6 +39,26 @@ on:
 
 jobs:
 
+  # Turns `artifacts_run` (id, URL or empty) into the run id to download from.
+  resolve-run:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      run_id: ${{ steps.resolve.outputs.run_id }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RAW: ${{ inputs.artifacts_run }}
+        run: |
+          set -euo pipefail
+          id="$(bash .github/scripts/resolve-artifacts-run.sh "$RAW" Manager)"
+          echo "run_id=$id" >> "$GITHUB_OUTPUT"
+
   # Without a key from the caller (a dispatched rebuild) this picks one the same
   # way the pipeline does: the production key, or a throwaway key when the
   # repository has no KEYSTORE secret.
@@ -46,8 +67,8 @@ jobs:
     uses: ./.github/workflows/signing-key.yml
     secrets: inherit
   publish:
-    needs: [fallback-key]
-    if: ${{ !cancelled() && (needs.fallback-key.result == 'success' || needs.fallback-key.result == 'skipped') }}
+    needs: [resolve-run, fallback-key]
+    if: ${{ !cancelled() && needs.resolve-run.result == 'success' && (needs.fallback-key.result == 'success' || needs.fallback-key.result == 'skipped') }}
     runs-on: ubuntu-latest
     env:
       KS: ${{ inputs.keystore || needs.fallback-key.outputs.keystore }}
@@ -70,7 +91,7 @@ jobs:
         with:
           name: Manager
           path: apks/Manager
-          run-id: ${{ inputs.artifacts_run || github.run_id }}
+          run-id: ${{ needs.resolve-run.outputs.run_id }}
           github-token: ${{ github.token }}
 
       - name: Setup Java

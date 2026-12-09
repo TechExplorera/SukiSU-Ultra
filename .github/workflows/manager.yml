@@ -34,11 +34,32 @@ on:
   workflow_dispatch:
     inputs:
       artifacts_run:
-        description: 'Run id holding the ksud artifacts'
-        required: true
+        description: 'Run id or URL holding the ksud artifacts (empty = newest on this branch)'
+        required: false
+        default: ''
         type: string
 
 jobs:
+
+  # Turns `artifacts_run` (id, URL or empty) into the run id to download from.
+  resolve-run:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      run_id: ${{ steps.resolve.outputs.run_id }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RAW: ${{ inputs.artifacts_run }}
+        run: |
+          set -euo pipefail
+          id="$(bash .github/scripts/resolve-artifacts-run.sh "$RAW" ksud-aarch64-linux-android)"
+          echo "run_id=$id" >> "$GITHUB_OUTPUT"
 
   # Without a key from the caller (a dispatched rebuild) this picks one the same
   # way the pipeline does: the production key, or a throwaway key when the
@@ -53,8 +74,8 @@ jobs:
   # ------------------------------------------------------------
 
   build-manager:
-    needs: [fallback-key]
-    if: ${{ !cancelled() && (needs.fallback-key.result == 'success' || needs.fallback-key.result == 'skipped') }}
+    needs: [resolve-run, fallback-key]
+    if: ${{ !cancelled() && needs.resolve-run.result == 'success' && (needs.fallback-key.result == 'success' || needs.fallback-key.result == 'skipped') }}
     runs-on: ubuntu-latest
     env:
       KS: ${{ inputs.keystore || needs.fallback-key.outputs.keystore }}
@@ -136,7 +157,7 @@ jobs:
         with:
           pattern: ksud-*
           path: ${{ github.workspace }}/artifacts
-          run-id: ${{ inputs.artifacts_run || github.run_id }}
+          run-id: ${{ needs.resolve-run.outputs.run_id }}
           github-token: ${{ github.token }}
 
       # --------------------------------------------------------
@@ -266,7 +287,7 @@ jobs:
   # ------------------------------------------------------------
 
   repack-manager:
-    needs: [fallback-key, build-manager]
+    needs: [resolve-run, fallback-key, build-manager]
     if: ${{ !cancelled() && needs.build-manager.result == 'success' }}
     runs-on: ubuntu-latest
     env:
@@ -289,7 +310,7 @@ jobs:
         with:
           pattern: ksud-*
           path: artifacts
-          run-id: ${{ inputs.artifacts_run || github.run_id }}
+          run-id: ${{ needs.resolve-run.outputs.run_id }}
           github-token: ${{ github.token }}
 
       - name: Setup Java

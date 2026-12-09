@@ -40,12 +40,26 @@ on:
 
 jobs:
 
+  # Without a key from the caller (a dispatched rebuild) this picks one the same
+  # way the pipeline does: the production key, or a throwaway key when the
+  # repository has no KEYSTORE secret.
+  fallback-key:
+    if: inputs.keystore == ''
+    uses: ./.github/workflows/signing-key.yml
+    secrets: inherit
+
   # ------------------------------------------------------------
   # Build the Manager APK
   # ------------------------------------------------------------
 
   build-manager:
+    needs: [fallback-key]
+    if: ${{ !cancelled() && (needs.fallback-key.result == 'success' || needs.fallback-key.result == 'skipped') }}
     runs-on: ubuntu-latest
+    env:
+      KS: ${{ inputs.keystore || needs.fallback-key.outputs.keystore }}
+      KS_PASS: ${{ inputs.keystore_password || needs.fallback-key.outputs.keystore_password }}
+      KEY_PASS: ${{ inputs.key_password || needs.fallback-key.outputs.key_password }}
 
     defaults:
       run:
@@ -57,23 +71,8 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Check signing inputs
-        id: signing
-        working-directory: ${{ github.workspace }}
-        env:
-          TEMP_KEYSTORE: ${{ inputs.keystore }}
-          HAS_PROD_KEY: ${{ secrets.KEYSTORE != '' }}
-        run: |
-          set -eu
-          # A dispatched rebuild has no key from signing-key.yml; without the
-          # production secret it cannot sign, so it says so up front.
-          if [ -z "$TEMP_KEYSTORE" ] && [ "$HAS_PROD_KEY" != "true" ]; then
-            echo "::error title=No signing key::Neither a temporary keystore nor the KEYSTORE secret is available."
-            exit 1
-          fi
-
       - name: Write key
-        if: inputs.keystore == ''
+        if: env.KS == ''
         env:
           PROD_KEYSTORE: ${{ secrets.KEYSTORE }}
           PROD_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -90,11 +89,11 @@ jobs:
           printf '%s' "$PROD_KEYSTORE" | base64 -d > key.jks
 
       - name: Write temporary key
-        if: inputs.keystore != ''
+        if: env.KS != ''
         env:
-          PR_KEYSTORE: ${{ inputs.keystore }}
-          PR_KEYSTORE_PASSWORD: ${{ inputs.keystore_password }}
-          PR_KEY_PASSWORD: ${{ inputs.key_password }}
+          PR_KEYSTORE: ${{ env.KS }}
+          PR_KEYSTORE_PASSWORD: ${{ env.KS_PASS }}
+          PR_KEY_PASSWORD: ${{ env.KEY_PASS }}
         run: |
           set -eu
           printf '%s' "$PR_KEYSTORE" | base64 -d > pr-key.jks
@@ -267,8 +266,13 @@ jobs:
   # ------------------------------------------------------------
 
   repack-manager:
-    needs: [build-manager]
+    needs: [fallback-key, build-manager]
+    if: ${{ !cancelled() && needs.build-manager.result == 'success' }}
     runs-on: ubuntu-latest
+    env:
+      KS: ${{ inputs.keystore || needs.fallback-key.outputs.keystore }}
+      KS_PASS: ${{ inputs.keystore_password || needs.fallback-key.outputs.keystore_password }}
+      KEY_PASS: ${{ inputs.key_password || needs.fallback-key.outputs.key_password }}
 
     steps:
       - name: Checkout
@@ -364,9 +368,9 @@ jobs:
 
       - name: Prepare signing inputs
         env:
-          PR_KEYSTORE: ${{ inputs.keystore }}
-          PR_KEYSTORE_PASSWORD: ${{ inputs.keystore_password }}
-          PR_KEY_PASSWORD: ${{ inputs.key_password }}
+          PR_KEYSTORE: ${{ env.KS }}
+          PR_KEYSTORE_PASSWORD: ${{ env.KS_PASS }}
+          PR_KEY_PASSWORD: ${{ env.KEY_PASS }}
 
           PROD_KEYSTORE: ${{ secrets.KEYSTORE }}
           PROD_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}

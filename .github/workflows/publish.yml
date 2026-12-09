@@ -37,8 +37,22 @@ on:
         type: string
 
 jobs:
+
+  # Without a key from the caller (a dispatched rebuild) this picks one the same
+  # way the pipeline does: the production key, or a throwaway key when the
+  # repository has no KEYSTORE secret.
+  fallback-key:
+    if: inputs.keystore == ''
+    uses: ./.github/workflows/signing-key.yml
+    secrets: inherit
   publish:
+    needs: [fallback-key]
+    if: ${{ !cancelled() && (needs.fallback-key.result == 'success' || needs.fallback-key.result == 'skipped') }}
     runs-on: ubuntu-latest
+    env:
+      KS: ${{ inputs.keystore || needs.fallback-key.outputs.keystore }}
+      KS_PASS: ${{ inputs.keystore_password || needs.fallback-key.outputs.keystore_password }}
+      KEY_PASS: ${{ inputs.key_password || needs.fallback-key.outputs.key_password }}
     permissions:
       contents: write
       actions: read
@@ -69,9 +83,9 @@ jobs:
       - name: Prepare signing inputs
         if: github.event_name != 'pull_request'
         env:
-          TEMP_KEYSTORE: ${{ inputs.keystore }}
-          TEMP_KEYSTORE_PASSWORD: ${{ inputs.keystore_password }}
-          TEMP_KEY_PASSWORD: ${{ inputs.key_password }}
+          TEMP_KEYSTORE: ${{ env.KS }}
+          TEMP_KEYSTORE_PASSWORD: ${{ env.KS_PASS }}
+          TEMP_KEY_PASSWORD: ${{ env.KEY_PASS }}
           PROD_KEYSTORE: ${{ secrets.KEYSTORE }}
           PROD_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           PROD_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
